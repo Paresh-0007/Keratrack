@@ -1,6 +1,9 @@
 "use client";
+
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
+import { Loader2 } from "lucide-react";
 
 interface LifestyleEntry {
   id?: number;
@@ -14,13 +17,14 @@ interface LifestyleEntry {
 
 export default function LifestyleTracker() {
   const [entry, setEntry] = useState<LifestyleEntry>({
-    date: new Date().toISOString().split('T')[0],
+    date: new Date().toISOString().split("T")[0],
     stress_level: 5,
     sleep_hours: 7,
     exercise_minutes: 30,
-    water_intake: 2.0,
-    notes: ""
+    water_intake: 2,
+    notes: "",
   });
+
   const [history, setHistory] = useState<LifestyleEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
@@ -31,309 +35,258 @@ export default function LifestyleTracker() {
 
   const fetchHistory = async () => {
     const token = localStorage.getItem("token");
-    if (!token) {
-      router.push("/login");
-      return;
-    }
+    if (!token) return router.push("/login");
 
     try {
-      const response = await fetch("http://localhost:8000/diet/lifestyle/history?days=30", {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await fetch(
+        "http://127.0.0.1:8000/diet/lifestyle/history?days=30",
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
 
-      if (response.ok) {
-        const data = await response.json();
-        setHistory(data);
-      }
-    } catch (error) {
-      console.error("Error fetching history:", error);
+      const data = await res.json();
+      setHistory(Array.isArray(data) ? data : []);
+    } catch (e) {
+      console.error(e);
     }
   };
 
   const submitEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    const token = localStorage.getItem("token");
 
     try {
-      const response = await fetch("http://localhost:8000/diet/lifestyle", {
+      const token = localStorage.getItem("token");
+
+      await fetch("http://127.0.0.1:8000/diet/lifestyle", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
+          Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(entry)
+        body: JSON.stringify(entry),
       });
 
-      if (response.ok) {
-        await fetchHistory();
-        // Reset form with today's date
-        setEntry({
-          date: new Date().toISOString().split('T')[0],
-          stress_level: 5,
-          sleep_hours: 7,
-          exercise_minutes: 30,
-          water_intake: 2.0,
-          notes: ""
-        });
-        alert("Lifestyle entry logged successfully!");
-      }
-    } catch (error) {
-      console.error("Error submitting entry:", error);
-      alert("Error logging entry. Please try again.");
+      await fetchHistory();
+
+      setEntry({
+        date: new Date().toISOString().split("T")[0],
+        stress_level: 5,
+        sleep_hours: 7,
+        exercise_minutes: 30,
+        water_intake: 2,
+        notes: "",
+      });
+    } catch (e) {
+      console.error(e);
     } finally {
       setLoading(false);
     }
   };
 
-  const getStressLabel = (level: number) => {
-    if (level <= 3) return { label: "Low", color: "text-green-600", bg: "bg-green-100" };
-    if (level <= 6) return { label: "Moderate", color: "text-yellow-600", bg: "bg-yellow-100" };
-    return { label: "High", color: "text-red-600", bg: "bg-red-100" };
-  };
+  /* ================= HELPERS ================= */
 
-  const getSleepQuality = (hours: number) => {
-    if (hours >= 7 && hours <= 9) return { label: "Optimal", color: "text-green-600" };
-    if (hours >= 6 && hours < 7) return { label: "Good", color: "text-yellow-600" };
-    return { label: "Poor", color: "text-red-600" };
-  };
+  const avg = (fn: (e: LifestyleEntry) => number) =>
+    history.length > 0
+      ? fn(
+          history.reduce((a, b) => ({ ...a, val: fn(a) + fn(b) }) as any),
+        ).toFixed(1)
+      : "0";
 
-  const getHydrationStatus = (liters: number) => {
-    if (liters >= 2.5) return { label: "Excellent", color: "text-blue-600" };
-    if (liters >= 2) return { label: "Good", color: "text-green-600" };
-    return { label: "Low", color: "text-red-600" };
-  };
+  const avgStress =
+    history.reduce((sum, e) => sum + e.stress_level, 0) / (history.length || 1);
+
+  const avgSleep =
+    history.reduce((sum, e) => sum + e.sleep_hours, 0) / (history.length || 1);
+
+  const avgExercise =
+    history.reduce((sum, e) => sum + e.exercise_minutes, 0) /
+    (history.length || 1);
+
+  const avgWater =
+    history.reduce((sum, e) => sum + e.water_intake, 0) / (history.length || 1);
+
+  /* ================= UI ================= */
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 to-blue-50 py-8">
-      <div className="container mx-auto px-4 max-w-4xl">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-green-700 mb-2">
-            📊 Lifestyle Tracking for Hair Health
-          </h1>
-          <p className="text-gray-600">
-            Track daily factors that affect your hair health and see correlations with your progress
+    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 text-white px-6 py-16">
+      <div className="max-w-6xl mx-auto space-y-10">
+        {/* HEADER */}
+        <div>
+          <h1 className="text-3xl font-bold">Lifestyle Intelligence</h1>
+          <p className="text-gray-400">
+            Track daily habits affecting your hair health
           </p>
         </div>
 
         <div className="grid lg:grid-cols-2 gap-8">
-          {/* Entry Form */}
-          <div className="bg-white rounded-xl shadow-lg p-6">
-            <h2 className="text-2xl font-semibold text-gray-800 mb-6">
-              📝 Log Today's Data
-            </h2>
+          {/* FORM */}
+          <motion.div
+            initial={{ opacity: 0, x: -30 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="p-6 rounded-3xl bg-white/5 border border-white/10 backdrop-blur-xl"
+          >
+            <h2 className="text-xl font-semibold mb-6">Log Entry</h2>
 
-            <form onSubmit={submitEntry} className="space-y-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Date</label>
-                <input
-                  type="date"
-                  value={entry.date}
-                  onChange={(e) => setEntry({...entry, date: e.target.value})}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-                  required
-                />
-              </div>
+            <form onSubmit={submitEntry} className="space-y-5">
+              <input
+                type="date"
+                value={entry.date}
+                onChange={(e) => setEntry({ ...entry, date: e.target.value })}
+                className="input"
+              />
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Stress Level: {entry.stress_level}/10
+                <label className="text-sm text-gray-400">
+                  Stress: {entry.stress_level}/10
                 </label>
                 <input
                   type="range"
                   min="1"
                   max="10"
                   value={entry.stress_level}
-                  onChange={(e) => setEntry({...entry, stress_level: parseInt(e.target.value)})}
-                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                />
-                <div className="flex justify-between text-xs text-gray-500 mt-1">
-                  <span>Very Low</span>
-                  <span>Moderate</span>
-                  <span>Very High</span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Sleep Hours</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  max="12"
-                  value={entry.sleep_hours}
-                  onChange={(e) => setEntry({...entry, sleep_hours: parseFloat(e.target.value)})}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-                  required
+                  onChange={(e) =>
+                    setEntry({
+                      ...entry,
+                      stress_level: +e.target.value,
+                    })
+                  }
+                  className="w-full"
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Exercise (minutes)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={entry.exercise_minutes}
-                  onChange={(e) => setEntry({...entry, exercise_minutes: parseInt(e.target.value)})}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-                  required
-                />
-              </div>
+              <input
+                type="number"
+                placeholder="Sleep Hours"
+                value={entry.sleep_hours}
+                onChange={(e) =>
+                  setEntry({
+                    ...entry,
+                    sleep_hours: +e.target.value,
+                  })
+                }
+                className="input"
+              />
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Water Intake (liters)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  value={entry.water_intake}
-                  onChange={(e) => setEntry({...entry, water_intake: parseFloat(e.target.value)})}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-                  required
-                />
-              </div>
+              <input
+                type="number"
+                placeholder="Exercise Minutes"
+                value={entry.exercise_minutes}
+                onChange={(e) =>
+                  setEntry({
+                    ...entry,
+                    exercise_minutes: +e.target.value,
+                  })
+                }
+                className="input"
+              />
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Notes (optional)</label>
-                <textarea
-                  value={entry.notes}
-                  onChange={(e) => setEntry({...entry, notes: e.target.value})}
-                  placeholder="Any observations about your hair, mood, diet, etc."
-                  rows={3}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-                />
-              </div>
+              <input
+                type="number"
+                step="0.1"
+                placeholder="Water Intake (L)"
+                value={entry.water_intake}
+                onChange={(e) =>
+                  setEntry({
+                    ...entry,
+                    water_intake: +e.target.value,
+                  })
+                }
+                className="input"
+              />
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-green-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-green-700 transition duration-300 disabled:opacity-50"
-              >
-                {loading ? "Logging..." : "Log Entry"}
+              <textarea
+                placeholder="Notes"
+                value={entry.notes}
+                onChange={(e) => setEntry({ ...entry, notes: e.target.value })}
+                className="input"
+              />
+
+              <button className="w-full py-3 rounded-4xl bg-blue-600 hover:bg-blue-700">
+                {loading ? "Saving..." : "Save Entry"}
               </button>
             </form>
-          </div>
+          </motion.div>
 
-          {/* Recent History */}
-          <div className="bg-white rounded-xl shadow-lg p-6">
-            <h2 className="text-2xl font-semibold text-gray-800 mb-6">
-              📈 Recent Entries
-            </h2>
+          {/* HISTORY */}
+          <motion.div
+            initial={{ opacity: 0, x: 30 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="p-6 rounded-3xl bg-white/5 border border-white/10 backdrop-blur-xl"
+          >
+            <h2 className="text-xl font-semibold mb-6">Recent Entries</h2>
 
             {history.length === 0 ? (
-              <p className="text-gray-500 text-center py-8">
-                No entries yet. Start tracking your lifestyle factors!
-              </p>
+              <p className="text-gray-500">No entries yet</p>
             ) : (
-              <div className="space-y-4 max-h-96 overflow-y-auto">
-                {history.slice(0, 10).map((historyEntry) => {
-                  const stressInfo = getStressLabel(historyEntry.stress_level);
-                  const sleepInfo = getSleepQuality(historyEntry.sleep_hours);
-                  const hydrationInfo = getHydrationStatus(historyEntry.water_intake);
-
-                  return (
-                    <div key={historyEntry.id} className="border border-gray-200 rounded-lg p-4">
-                      <div className="flex justify-between items-start mb-3">
-                        <span className="font-medium text-gray-800">
-                          {new Date(historyEntry.date).toLocaleDateString()}
-                        </span>
-                        <div className="flex space-x-2">
-                          <span className={`px-2 py-1 rounded text-xs ${stressInfo.bg} ${stressInfo.color}`}>
-                            Stress: {stressInfo.label}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-4 text-sm">
-                        <div>
-                          <span className="text-gray-600">Sleep:</span>
-                          <span className={`ml-1 ${sleepInfo.color}`}>
-                            {historyEntry.sleep_hours}h ({sleepInfo.label})
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-gray-600">Exercise:</span>
-                          <span className="ml-1">{historyEntry.exercise_minutes}min</span>
-                        </div>
-                        <div>
-                          <span className="text-gray-600">Water:</span>
-                          <span className={`ml-1 ${hydrationInfo.color}`}>
-                            {historyEntry.water_intake}L ({hydrationInfo.label})
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-gray-600">Stress:</span>
-                          <span className={`ml-1 ${stressInfo.color}`}>
-                            {historyEntry.stress_level}/10
-                          </span>
-                        </div>
-                      </div>
-
-                      {historyEntry.notes && (
-                        <div className="mt-3 pt-3 border-t border-gray-100">
-                          <p className="text-sm text-gray-600 italic">"{historyEntry.notes}"</p>
-                        </div>
-                      )}
+              <div className="space-y-4 max-h-[400px] overflow-y-auto">
+                {history.slice(0, 10).map((h) => (
+                  <motion.div
+                    key={h.id}
+                    whileHover={{ scale: 1.02 }}
+                    className="p-4 rounded-xl bg-white/5 border border-white/10"
+                  >
+                    <div className="text-sm text-gray-400 mb-2">
+                      {new Date(h.date).toLocaleDateString()}
                     </div>
-                  );
-                })}
+
+                    <div className="grid grid-cols-2 gap-2 text-sm">
+                      <p>Stress: {h.stress_level}</p>
+                      <p>Sleep: {h.sleep_hours}h</p>
+                      <p>Exercise: {h.exercise_minutes}m</p>
+                      <p>Water: {h.water_intake}L</p>
+                    </div>
+
+                    {h.notes && (
+                      <p className="text-gray-400 text-sm mt-2 italic">
+                        "{h.notes}"
+                      </p>
+                    )}
+                  </motion.div>
+                ))}
               </div>
             )}
-          </div>
+          </motion.div>
         </div>
 
-        {/* Quick Stats */}
+        {/* STATS */}
         {history.length > 0 && (
-          <div className="bg-white rounded-xl shadow-lg p-6 mt-8">
-            <h2 className="text-2xl font-semibold text-gray-800 mb-6">
-              📊 Your 30-Day Averages
-            </h2>
-            <div className="grid md:grid-cols-4 gap-6">
-              <div className="text-center">
-                <div className="text-3xl font-bold text-blue-600">
-                  {(history.reduce((sum, entry) => sum + entry.stress_level, 0) / history.length).toFixed(1)}
-                </div>
-                <div className="text-sm text-gray-600">Avg Stress Level</div>
-              </div>
-              <div className="text-center">
-                <div className="text-3xl font-bold text-green-600">
-                  {(history.reduce((sum, entry) => sum + entry.sleep_hours, 0) / history.length).toFixed(1)}h
-                </div>
-                <div className="text-sm text-gray-600">Avg Sleep</div>
-              </div>
-              <div className="text-center">
-                <div className="text-3xl font-bold text-purple-600">
-                  {Math.round(history.reduce((sum, entry) => sum + entry.exercise_minutes, 0) / history.length)}min
-                </div>
-                <div className="text-sm text-gray-600">Avg Exercise</div>
-              </div>
-              <div className="text-center">
-                <div className="text-3xl font-bold text-blue-600">
-                  {(history.reduce((sum, entry) => sum + entry.water_intake, 0) / history.length).toFixed(1)}L
-                </div>
-                <div className="text-sm text-gray-600">Avg Water</div>
-              </div>
-            </div>
+          <div className="grid md:grid-cols-4 gap-6">
+            <Stat label="Stress" value={avgStress.toFixed(1)} />
+            <Stat label="Sleep" value={`${avgSleep.toFixed(1)}h`} />
+            <Stat label="Exercise" value={`${Math.round(avgExercise)}m`} />
+            <Stat label="Water" value={`${avgWater.toFixed(1)}L`} />
           </div>
         )}
 
-        {/* Navigation */}
-        <div className="flex justify-center space-x-4 mt-8">
+        {/* NAV */}
+        <div className="flex gap-4">
           <button
             onClick={() => router.push("/diet")}
-            className="bg-blue-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-blue-700 transition duration-300"
+            className="px-6 py-3 rounded-4xl bg-blue-600"
           >
-            View Diet Plan
+            Diet Plan
           </button>
+
           <button
             onClick={() => router.push("/")}
-            className="bg-gray-600 text-white py-3 px-6 rounded-lg font-semibold hover:bg-gray-700 transition duration-300"
+            className="px-6 py-3 rounded-4xl bg-gray-600"
           >
-            Back to Hair Analysis
+            Home
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* STAT CARD */
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="p-6 rounded-3xl bg-white/5 border border-white/10 text-center">
+      <div className="text-2xl font-bold text-blue-400">{value}</div>
+      <div className="text-sm text-gray-400">{label}</div>
     </div>
   );
 }
