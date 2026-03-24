@@ -1,4 +1,5 @@
 "use client";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -11,7 +12,9 @@ import {
   Legend,
 } from "chart.js";
 import { Line } from "react-chartjs-2";
+import { motion } from "framer-motion";
 import Link from "next/link";
+import Image from "next/image";
 
 ChartJS.register(
   LineElement,
@@ -19,7 +22,7 @@ ChartJS.register(
   CategoryScale,
   PointElement,
   Tooltip,
-  Legend
+  Legend,
 );
 
 const STAGE_MAP = {
@@ -33,8 +36,8 @@ const STAGE_MAP = {
 };
 
 const FILTERS = [
-  { label: "Last 7 Days", value: "week" },
-  { label: "Last 30 Days", value: "month" },
+  { label: "7 Days", value: "week" },
+  { label: "30 Days", value: "month" },
   { label: "All Time", value: "all" },
 ];
 
@@ -50,7 +53,6 @@ export default function HistoryPage() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [filtered, setFiltered] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
   const [modalImg, setModalImg] = useState<string | null>(null);
   const router = useRouter();
@@ -59,262 +61,164 @@ export default function HistoryPage() {
     const fetchHistory = async () => {
       const token = localStorage.getItem("token");
       if (!token) {
-        setError("Please login to view history.");
         router.push("/login");
         return;
       }
-      try {
-        const res = await fetch("http://localhost:8000/history", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (!res.ok) throw new Error("Could not fetch history");
-        const data = await res.json();
-        setHistory(data);
-        setFiltered(data);
-      } catch (err) {
-        setError("Failed to load history");
-      }
+
+      const res = await fetch("http://127.0.0.1:8000/history", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : data.data || data.history || [];
+
+      setHistory(list);
+      setFiltered(list);
       setLoading(false);
     };
+
     fetchHistory();
   }, []);
 
   useEffect(() => {
-    if (filter === "all") {
-      setFiltered(history);
-    } else {
-      const now = new Date();
-      let cutoff = new Date();
-      if (filter === "week") cutoff.setDate(now.getDate() - 7);
-      if (filter === "month") cutoff.setDate(now.getDate() - 30);
-      setFiltered(
-        history.filter((h) => new Date(h.created_at) > cutoff)
-      );
-    }
+    if (filter === "all") return setFiltered(history);
+
+    const now = new Date();
+    let cutoff = new Date();
+
+    if (filter === "week") cutoff.setDate(now.getDate() - 7);
+    if (filter === "month") cutoff.setDate(now.getDate() - 30);
+
+    setFiltered(history.filter((h) => new Date(h.created_at) > cutoff));
   }, [filter, history]);
 
-  const handleExport = () => {
-    const csv =
-      "Date,Stage,Confidence (%)\n" +
-      filtered
-        .map(
-          (h) =>
-            `${new Date(h.created_at).toLocaleString()},${h.predicted_stage},${(
-              h.confidence * 100
-            ).toFixed(2)}`
-        )
-        .join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "keratrack_history.csv";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const avgStage =
+    filtered.reduce((acc, h) => acc + STAGE_MAP[h.predicted_stage].value, 0) /
+    (filtered.length || 1);
 
-  // Chart Data
   const chartData = {
     labels: filtered.map((h) => new Date(h.created_at).toLocaleDateString()),
     datasets: [
       {
-        label: "Hair Loss Stage (Lower is Better)",
-        data: filtered.map((h) => STAGE_MAP[h.predicted_stage as keyof typeof STAGE_MAP]?.value || 0),
-        fill: false,
-        borderColor: "#2563eb",
-        backgroundColor: "#2563eb",
-        tension: 0.3,
-        pointBackgroundColor: filtered.map(
-          (h) => STAGE_MAP[h.predicted_stage as keyof typeof STAGE_MAP]?.color || "#ccc"
-        ),
-        pointBorderColor: filtered.map(
-          (h) => STAGE_MAP[h.predicted_stage as keyof typeof STAGE_MAP]?.color || "#ccc"
-        ),
+        label: "Stage",
+        data: filtered.map((h) => STAGE_MAP[h.predicted_stage].value),
+        borderColor: "#3b82f6",
+        tension: 0.4,
         pointRadius: 6,
       },
     ],
   };
 
-  const uniqueStages = [
-    ...new Set(filtered.map((h) => STAGE_MAP[h.predicted_stage as keyof typeof STAGE_MAP]?.value)),
-  ];
-  const yMin = Math.min(...uniqueStages, 1) - 0.5;
-  const yMax = Math.max(...uniqueStages, 7) + 0.5;
-
   const chartOptions = {
     responsive: true,
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        callbacks: {
-          label: function (context: any) {
-            const idx = context.dataIndex;
-            const h = filtered[idx];
-            return (
-              STAGE_MAP[h.predicted_stage as keyof typeof STAGE_MAP ]?.name +
-              ` (${(h.confidence * 100).toFixed(1)}%)`
-            );
-          },
-        },
-      },
-    },
-    scales: {
-      y: {
-        min: yMin,
-        max: yMax,
-        stepSize: 1,
-        ticks: {
-          callback: function (value:any) {
-            return (
-              Object.keys(STAGE_MAP).find(
-                (key) => STAGE_MAP[key as keyof typeof STAGE_MAP].value === value
-              ) || value
-            );
-          },
-        },
-      },
-    },
+    plugins: { legend: { display: false } },
   };
 
-  // Optional: Delete entry handler (requires backend DELETE support)
-  // const handleDelete = async (id) => {
-  //   const token = localStorage.getItem("token");
-  //   await fetch(`http://localhost:8000/history/${id}`, {
-  //     method: "DELETE",
-  //     headers: { Authorization: `Bearer ${token}` },
-  //   });
-  //   setHistory(history.filter((h) => h.id !== id));
-  // };
-
   return (
-    <div className="container mx-auto max-w-4xl px-4 py-12">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-6 gap-4">
-        <h2 className="text-2xl font-bold text-blue-700">
-          Your Hair Health Timeline
-        </h2>
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              className={`px-3 py-1 rounded border text-sm ${
-                filter === f.value
-                  ? "bg-blue-600 border-blue-600 text-white"
-                  : "border-blue-600 text-blue-600 hover:bg-blue-50"
-              }`}
-              onClick={() => setFilter(f.value)}
-            >
-              {f.label}
-            </button>
-          ))}
-          <button
-            className="border border-blue-600 text-blue-600 px-4 py-1 rounded hover:bg-blue-50 transition text-sm"
-            onClick={handleExport}
-            disabled={filtered.length === 0}
-          >
-            Export CSV
-          </button>
-          <Link href="/predict">
-            <button className="bg-blue-600 text-white px-4 py-1 rounded hover:bg-blue-700 transition text-sm">
-              + Add New Scan
-            </button>
-          </Link>
-        </div>
-      </div>
-      {loading && <p>Loading...</p>}
-      {error && <p className="text-red-500">{error}</p>}
-
-      {filtered.length > 0 && (
-        <>
-          <div className="bg-white rounded shadow p-4 mb-8">
-            <h3 className="font-semibold mb-2">Progression Chart</h3>
-            <Line data={chartData} options={chartOptions} height={120} />
-          </div>
+    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 text-white px-6 py-16">
+      <div className="max-w-6xl mx-auto space-y-10">
+        {/* HEADER */}
+        <div className="flex flex-col lg:flex-row justify-between gap-4">
           <div>
-            <h3 className="font-semibold mb-2">Timeline</h3>
-            <ul className="space-y-4">
-              {filtered
-                .slice()
-                .reverse()
-                .map((item) => (
-                  <li
-                    key={item.id}
-                    className={`rounded-lg p-4 flex items-center gap-4 shadow border-l-8`}
-                    style={{
-                      borderColor: STAGE_MAP[item.predicted_stage]?.color || "#2563eb",
-                      background: "#f1f5f9",
-                    }}
-                  >
-                    <button
-                      className="w-16 h-16 rounded border bg-white hover:scale-105 transition"
-                      onClick={() =>
-                        setModalImg(
-                          `http://localhost:8000/${item.image_path.replace(/\\/g, "/")}`
-                        )
-                      }
-                      aria-label="View full image"
-                    >
-                      <img
-                        src={`http://localhost:8000/${item.image_path.replace(
-                          /\\/g,
-                          "/"
-                        )}`}
-                        alt="Prediction"
-                        className="w-full h-full object-cover rounded"
-                      />
-                    </button>
-                    <div>
-                      <div
-                        className="font-bold text-lg"
-                        style={{
-                          color: STAGE_MAP[item.predicted_stage]?.color || "#2563eb",
-                        }}
-                      >
-                        {STAGE_MAP[item.predicted_stage]?.name || item.predicted_stage}
-                      </div>
-                      <div className="text-gray-700 text-sm">
-                        {new Date(item.created_at).toLocaleString()}
-                      </div>
-                      <div className="text-gray-500 text-xs">
-                        Confidence: {(item.confidence * 100).toFixed(2)}%
-                      </div>
-                    </div>
-                    {/* <button
-                      className="ml-auto text-xs text-red-600 hover:underline"
-                      onClick={() => handleDelete(item.id)}
-                    >
-                      Delete
-                    </button> */}
-                  </li>
-                ))}
-            </ul>
+            <h1 className="text-3xl font-bold">Hair Health Analytics</h1>
+            <p className="text-gray-400 text-sm">
+              Track your progression over time
+            </p>
           </div>
-        </>
-      )}
-      {!loading && filtered.length === 0 && (
-        <div className="flex flex-col items-center mt-20 text-center">
-          <img src="/empty-history.svg" className="w-48 mb-4" alt="No history" />
-          <p className="text-gray-600 font-medium">
-            No scans found.<br />Start your hair health journey by uploading your first image!
-          </p>
+
+          <div className="flex gap-2 flex-wrap">
+            {FILTERS.map((f) => (
+              <button
+                key={f.value}
+                onClick={() => setFilter(f.value)}
+                className={`px-4 py-2 rounded-4xl ${
+                  filter === f.value
+                    ? "bg-blue-600"
+                    : "bg-white/5 border border-white/10"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+
+            <Link href="/predict">
+              <button className="px-4 py-2 rounded-4xl bg-blue-600">
+                + Scan
+              </button>
+            </Link>
+          </div>
         </div>
-      )}
-      {/* Image Modal */}
-      {modalImg && (
-        <div
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
-          onClick={() => setModalImg(null)}
-        >
-          <img
-            src={modalImg}
-            alt="Full Scan"
-            className="max-w-full max-h-[80vh] rounded shadow-lg border-4 border-white"
-            onClick={e => e.stopPropagation()}
-          />
+
+        {/* INSIGHT */}
+        <div className="p-6 rounded-3xl bg-white/5 border border-white/10">
+          <p className="text-gray-400 text-sm">Average Stage</p>
+          <h2 className="text-3xl font-bold text-blue-400">
+            {avgStage.toFixed(2)}
+          </h2>
         </div>
-      )}
+
+        {/* CHART */}
+        <div className="p-6 rounded-3xl bg-white/5 border border-white/10">
+          <Line data={chartData} options={chartOptions} />
+        </div>
+
+        {/* TIMELINE */}
+        <div className="grid md:grid-cols-2 gap-6">
+          {filtered.map((item) => (
+            <motion.div
+              key={item.id}
+              whileHover={{ scale: 1.02 }}
+              className="p-4 rounded-3xl bg-white/5 border border-white/10"
+            >
+              <div className="flex gap-4 items-center">
+                <Image
+                  src={`http://127.0.0.1:8000/${item.image_path}`}
+                  alt="scan"
+                  width={80}
+                  height={80}
+                  className="rounded-xl cursor-pointer"
+                  onClick={() =>
+                    setModalImg(`http://127.0.0.1:8000/${item.image_path}`)
+                  }
+                />
+
+                <div>
+                  <h3 className="font-semibold text-blue-400">
+                    {STAGE_MAP[item.predicted_stage].name}
+                  </h3>
+                  <p className="text-gray-400 text-sm">
+                    {(item.confidence * 100).toFixed(2)}%
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {new Date(item.created_at).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* EMPTY */}
+        {!loading && filtered.length === 0 && (
+          <p className="text-gray-400 text-center">No data yet</p>
+        )}
+
+        {/* MODAL */}
+        {modalImg && (
+          <div
+            onClick={() => setModalImg(null)}
+            className="fixed inset-0 bg-black/70 flex items-center justify-center"
+          >
+            <Image
+              src={modalImg}
+              alt="full"
+              width={500}
+              height={500}
+              className="rounded-xl"
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
